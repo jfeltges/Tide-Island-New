@@ -2,12 +2,17 @@
 
 #include "command/command.hpp"
 
+#include <algorithm>
+#include <array>
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "app/island.hpp"
+#include "app/state_manager.hpp"
 #include "utils/log.hpp"
 
 using namespace std;
@@ -68,6 +73,22 @@ void handle_animation(span<const string_view> args) {
 	}
 }
 
+void handle_state(span<const string_view> args) {
+	constexpr array<pair<string_view, StateType>, 5> k_states{{
+		{"clock", StateType::Clock},
+		{"lyrics", StateType::Lyrics},
+		{"custom", StateType::Custom},
+		{"music", StateType::MusicPlayer},
+		{"control", StateType::ControlCenter},
+	}};
+	const auto it{ranges::find(k_states, args[1], &pair<string_view, StateType>::first)};
+	if(it == k_states.end()) {
+		Log::logger(Log::LogLevel::Error, "Unknown state {}, expected clock, lyrics, custom, music or control", args[1]);
+		return;
+	}
+	StateManager::switch_state(it->second);
+}
+
 }
 
 namespace Command {
@@ -91,6 +112,15 @@ void handle_command(string_view cmd) {
 		return;
 	}
 
+	if(result[0] == "state") {
+		if(result.size() <= 1) {
+			Log::logger(Log::LogLevel::Error, R"_(Command "state" requires a state name. {})_", cmd);
+			return;
+		}
+		handle_state(result);
+		return;
+	}
+
 	if(result[0] == "help") {
 
 		const string help{R"(TIDE ISLAND HELP
@@ -101,6 +131,8 @@ Commands:
 
   animation       Control animations.
     speed <N>     Set animation speed.
+
+  state <name>    Switch the island state: clock, lyrics, custom, music, control.
 
     Example:
       animation speed 1.5
