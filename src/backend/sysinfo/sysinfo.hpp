@@ -77,6 +77,7 @@ struct Bluetooth {
 /// @brief KWin Night Light state.
 struct NightLight {
 	bool is_running_{};
+	bool is_suspended_{}; // we hold the inhibit that stopped it, so we can resume it; KWin has no other way to turn it on
 	/// @brief Compares all fields.
 	bool operator==(const NightLight&) const = default;
 };

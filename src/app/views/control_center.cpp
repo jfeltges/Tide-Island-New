@@ -118,7 +118,9 @@ Reading night_light_reading() {
 	const auto n{SysInfo::get_night_light()};
 	if(!n)
 		return {Tone::Unavailable, "Unavailable"};
-	return {n->is_running_ ? Tone::On : Tone::Off, n->is_running_ ? "On" : "Off"};
+	if(n->is_running_)
+		return {Tone::On, "On"};
+	return {n->is_suspended_ ? Tone::Off : Tone::Unavailable, "Off"};
 }
 
 Reading read_tile(Tile t) {
@@ -240,7 +242,7 @@ void toggle(Tile t) {
 				SysInfo::set_bluetooth_powered(!b->is_powered_);
 			break;
 		case Tile::NightLight:
-			if(const auto n{SysInfo::get_night_light()})
+			if(const auto n{SysInfo::get_night_light()}; n && (n->is_running_ || n->is_suspended_))
 				SysInfo::set_night_light(!n->is_running_);
 			break;
 	}

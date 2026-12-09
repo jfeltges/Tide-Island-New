@@ -42,6 +42,7 @@ optional<bool> is_running{};
 // Night Light has no enable property KWin lets us write; Plasma's own applet suspends it with inhibit().
 uint32_t cookie{};
 bool     is_inhibit_pending{};
+bool     is_uninhibit_pending{};
 bool     is_suspend_wanted{};
 
 int read_entry(sd_bus_message* m, Entry& e) {
@@ -217,6 +218,16 @@ int on_inhibited(sd_bus_message* m, void* /*userdata*/, sd_bus_error* /*error*/)
 	return 0;
 }
 
+// The cookie is only dropped once KWin has answered, so the change reaches dispatch() like any other.
+int on_uninhibited(sd_bus_message* /*m*/, void* /*userdata*/, sd_bus_error* /*error*/) {
+	is_uninhibit_pending = false;
+	cookie               = 0;
+	// Turned off again while the call was in flight.
+	if(is_suspend_wanted)
+		SysInfo::Kwin::set_night_light(false);
+	return 0;
+}
+
 }
 
 namespace SysInfo::Kwin {
@@ -256,16 +267,17 @@ bool init() {
 void shutdown() {
 	if(watched_fd != -1)
 		Detail::unwatch(watched_fd);
-	watched_fd         = -1;
-	desktops_slot      = sd_bus_slot_unref(desktops_slot);
-	night_slot         = sd_bus_slot_unref(night_slot);
-	bus                = sd_bus_flush_close_unref(bus);
+	watched_fd           = -1;
+	desktops_slot        = sd_bus_slot_unref(desktops_slot);
+	night_slot           = sd_bus_slot_unref(night_slot);
+	bus                  = sd_bus_flush_close_unref(bus);
 	desktops.clear();
 	current.clear();
 	is_running.reset();
-	cookie             = 0;
-	is_inhibit_pending = false;
-	is_suspend_wanted  = false;
+	cookie               = 0;
+	is_inhibit_pending   = false;
+	is_uninhibit_pending = false;
+	is_suspend_wanted    = false;
 }
 
 Update dispatch() {
@@ -302,17 +314,16 @@ optional<Desktop> get_desktop() {
 optional<NightLight> get_night_light() {
 	if(!bus || !is_running)
 		return nullopt;
-	return NightLight{.is_running_ = *is_running};
+	return NightLight{.is_running_ = *is_running, .is_suspended_ = cookie != 0};
 }
 
 void set_night_light(bool is_on) {
 	if(!bus)
 		return;
 	is_suspend_wanted = !is_on;
-	if(is_on && cookie != 0) {
-		sd_bus_call_method_async(bus, nullptr, k_service, k_night_path, k_night_iface, "uninhibit", nullptr, nullptr, "u", cookie);
-		cookie = 0;
-	} else if(!is_on && cookie == 0 && !is_inhibit_pending) {
+	if(is_on && cookie != 0 && !is_uninhibit_pending) {
+		is_uninhibit_pending = sd_bus_call_method_async(bus, nullptr, k_service, k_night_path, k_night_iface, "uninhibit", on_uninhibited, nullptr, "u", cookie) >= 0;
+	} else if(!is_on && cookie == 0 && !is_inhibit_pending && !is_uninhibit_pending) {
 		is_inhibit_pending = sd_bus_call_method_async(bus, nullptr, k_service, k_night_path, k_night_iface, "inhibit", on_inhibited, nullptr, nullptr) >= 0;
 	}
 }
