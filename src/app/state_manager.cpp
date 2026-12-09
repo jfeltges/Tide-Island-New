@@ -4,7 +4,9 @@
 
 #include "app/island.hpp"
 #include "app/settings.hpp"
+#include "app/views/control_center.hpp"
 #include "app/views/music_player.hpp"
+#include "app/views/notification_view.hpp"
 #include "app/views/swipe_view.hpp"
 #include "app/views/sysinfo.hpp"
 #include "backend/config.hpp"
@@ -55,6 +57,8 @@ StateSize size_of(StateType t) {
 			return {.width_ = 420, .height_ = 352, .radius_ = 28};
 		case StateType::Osd:
 			return {.width_ = SysInfoView::get_width(), .height_ = 38, .radius_ = 19};
+		case StateType::Notification:
+			return {.width_ = 400, .height_ = 68, .radius_ = 34};
 	}
 	return {.width_ = Island::k_rest_width, .height_ = Island::k_rest_height, .radius_ = Island::k_rest_radius};
 }
@@ -75,6 +79,7 @@ bool is_expended(StateType type) {
 		case StateType::Lyrics:
 		case StateType::Custom:
 		case StateType::Osd:
+		case StateType::Notification:
 			return false;
 
 		case StateType::MusicPlayer:
@@ -86,9 +91,15 @@ bool is_expended(StateType type) {
 }
 
 void on_bg_click(const Object::Event& e) {
-	if(e.button_ == Object::Button::Left) {
-		StateManager::switch_state(is_expended(Island::get_state()) ? resting_state : StateType::MusicPlayer);
-	}
+	const StateType state{Island::get_state()};
+	if(e.button_ == Object::Button::Left && state == StateType::Notification)
+		NotificationView::dismiss();
+	else if(e.button_ == Object::Button::Left)
+		StateManager::switch_state(is_expended(state) ? resting_state : StateType::MusicPlayer);
+	else if(e.button_ == Object::Button::Right && state == StateType::ControlCenter)
+		StateManager::switch_state(resting_state);
+	else if(e.button_ == Object::Button::Right && !is_expended(state))
+		StateManager::switch_state(StateType::ControlCenter);
 }
 
 void hover(bool is_on);
@@ -202,6 +213,7 @@ void on_swipe_page(const StateType page) {
 	if(ctx.get_hovered() != bg && (ctx.get_scale(bg) != 1.f || ctx.is_animating(bg, Prop::Scale)))
 		scale_bg(1.f);
 	Island::request_redraw(true);
+	NotificationView::on_idle();
 }
 }
 
@@ -240,6 +252,7 @@ void init(const Resources& arg_resources) {
 	ctx.on(bg, Object::EventType::HoverEnter | Object::EventType::HoverLeave, on_hovered);
 
 	SysInfoView::init(ctx, {.value_ = resources.main_font_, .label_ = resources.title_}, StateManager::switch_state);
+	NotificationView::init(ctx, StateManager::switch_state, [] { StateManager::switch_state(resting_state); });
 	SwipeView::init(ctx, {.clock_ = resources.main_font_, .text_ = resources.title_}, on_swipe_page);
 }
 
@@ -286,12 +299,26 @@ void switch_state(const StateType state) {
 				.artist_ = resources.artist_,
 				.time_   = resources.time_,
 			});
+	} else if(state == StateType::ControlCenter) {
+		resize(420, 352, true, 28);
+		ControlCenterView::start(ctx,
+			bg,
+			{
+				.title_ = resources.title_,
+				.label_ = resources.artist_,
+				.small_ = resources.time_,
+			});
 	} else if(state == StateType::Osd) {
 		resize(SysInfoView::get_width(), 38, false, 19);
 		SysInfoView::start(bg);
+	} else if(state == StateType::Notification) {
+		resize(400, 68, false, 34);
+		NotificationView::start(bg);
 	}
 
 	Island::request_redraw(true);
+	if(state == StateType::Clock || state == StateType::Lyrics || state == StateType::Custom)
+		NotificationView::on_idle();
 }
 
 void stop() {
@@ -304,8 +331,14 @@ void stop() {
 		case StateType::MusicPlayer:
 			MusicPlayerView::stop();
 			break;
+		case StateType::ControlCenter:
+			ControlCenterView::stop();
+			break;
 		case StateType::Osd:
 			SysInfoView::stop();
+			break;
+		case StateType::Notification:
+			NotificationView::stop();
 			break;
 		default:
 			break;

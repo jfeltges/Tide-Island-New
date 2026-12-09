@@ -49,4 +49,5 @@ enum class StateType : uint8_t {
 	ControlCenter,
 	Custom,
 	Osd,
+	Notification,
 };

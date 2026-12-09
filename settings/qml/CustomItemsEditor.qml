@@ -10,7 +10,8 @@ Item {
     readonly property var definitions: [
         {itemId: 0, name: "CPU", icon: "custom-icons/cpu.png", sample: "50%"},
         {itemId: 1, name: "Memory", icon: "custom-icons/ram.png", sample: "50%"},
-        {itemId: 2, name: "Battery", icon: "charging-icons/static/battery.png", sample: "50%"}
+        {itemId: 2, name: "Battery", icon: "charging-icons/static/battery.png", sample: "50%"},
+        {itemId: 3, name: "Desktop", icon: "custom-icons/desktop.png", sample: "Desktop 1"}
     ]
 
     readonly property real gap: 14

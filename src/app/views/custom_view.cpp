@@ -15,6 +15,7 @@
 #include "backend/sysinfo/usage.hpp"
 #include "graphics/image.hpp"
 #include "graphics/renderer.hpp"
+#include "graphics/text.hpp"
 
 using namespace std;
 using Object::Handle;
@@ -24,6 +25,9 @@ namespace {
 constexpr float k_icon{22.f};
 constexpr float k_icon_gap{5.f};
 constexpr float k_item_gap{14.f};
+
+constexpr float k_desktop_name_w{96.f};
+constexpr float k_pad{20.f};
 
 constexpr uint8_t k_busy_warning{80};
 constexpr uint8_t k_busy_error{95};
@@ -40,12 +44,16 @@ struct Item {
 	string_view sprite_{};
 	Handle      group_{}, icon_{}, value_{};
 	Level       level_{};
+	float       text_w_{}; // width the value's column needs, so a changing number does not resize the island
 };
 
 Object::Context* context{};
 FontHandle       font{};
 Handle           row{};
-Item             cpu{}, memory{}, battery{};
+Item             cpu{}, memory{}, battery{}, desktop{};
+float            width{Widgets::k_page_min_width};
+
+void (*resized)(){};
 
 Color color_of(Level l) {
 	switch(l) {
@@ -102,8 +110,8 @@ void load_icon(const Item& item) {
 	context->set_size(item.icon_, static_cast<float>(right + 1 - left) / w * k_icon, k_icon);
 }
 
-Item make_item(string_view sprite) {
-	Item item{.sprite_ = sprite};
+Item make_item(string_view sprite, float text_w) {
+	Item item{.sprite_ = sprite, .text_w_ = text_w};
 	item.group_ = context->create_group(row, Frame{.x_ = 0.f, .y_ = 0.f, .width_ = 0.f, .height_ = 0.f});
 	context->set_size_mode(item.group_, Object::Axis::Horizontal, Object::SizeMode::Fit);
 	context->set_size_mode(item.group_, Object::Axis::Vertical, Object::SizeMode::Fit);
@@ -129,6 +137,35 @@ void show(Item& item, string_view text, Level level) {
 	context->image(item.icon_).set_tint(color_of(level));
 }
 
+float get_percent_w() {
+	return Text::draw("100%", font).advance_x_;
+}
+
+// Items are centered in the row, so a reading narrower than its reserved column only adds padding.
+float measure() {
+	float total{};
+	int   count{};
+	for(const Item* item : {&cpu, &memory, &battery, &desktop}) {
+		if(!item->group_)
+			continue;
+		total += context->get_frame(item->icon_).width_ + k_icon_gap + item->text_w_;
+		++count;
+	}
+	if(count > 1)
+		total += static_cast<float>(count - 1) * k_item_gap;
+	return max(Widgets::k_page_min_width, ceil(total + 2 * k_pad));
+}
+
+bool update_width() {
+	const float next{measure()};
+	if(next == width)
+		return false;
+	width = next;
+	context->set_pos(row, -width * .5f, 0.f);
+	context->set_size(row, width, Widgets::k_page_height);
+	return true;
+}
+
 void refresh_usage() {
 	show(cpu, SysInfo::Usage::get_cpu_text(), busy_level(SysInfo::Usage::get_cpu()));
 	show(memory, SysInfo::Usage::get_memory_text(), busy_level(SysInfo::Usage::get_memory()));
@@ -147,39 +184,62 @@ void refresh_battery() {
 	show(battery, format("{}%", *p->battery_), battery_level(static_cast<uint8_t>(*p->battery_), p->is_plugged_));
 }
 
+void refresh_desktop() {
+	if(!desktop.group_)
+		return;
+	const auto d{SysInfo::get_desktop()};
+	const string text{d ? Widgets::elide(d->name_, font, k_desktop_name_w) : string{}};
+	show(desktop, text, Level::Normal);
+	desktop.text_w_ = Text::draw(text.empty() ? "--" : text, font).advance_x_;
+	if(update_width() && resized)
+		resized();
+}
+
 }
 
 namespace CustomView {
 
-void start(Object::Context& ctx, Handle page, FontHandle arg_font) {
+float get_width() {
+	return width;
+}
+
+void start(Object::Context& ctx, Handle page, FontHandle arg_font, void (*on_resize)()) {
 	stop();
 	context = &ctx;
 	font    = arg_font;
+	resized = nullptr;
 
 	row = ctx.create_group(page,
-		Frame{.x_ = -k_width * .5f, .y_ = 0.f, .width_ = k_width, .height_ = Widgets::k_page_height});
+		Frame{.x_ = -width * .5f, .y_ = 0.f, .width_ = width, .height_ = Widgets::k_page_height});
 	ctx.set_layout(row, Widgets::row(k_item_gap));
+	const float percent_w{get_percent_w()};
 
 	// Children are laid out in creation order, so the config order is the on-screen order.
 	for(const Settings::CustomItem item : Settings::get_settings().custom_items_) {
 		switch(item) {
 			case Settings::CustomItem::Cpu:
 				SysInfo::Usage::start();
-				cpu = make_item("custom-icons/cpu.png");
+				cpu = make_item("custom-icons/cpu.png", percent_w);
 				break;
 			case Settings::CustomItem::Ram:
 				SysInfo::Usage::start();
-				memory = make_item("custom-icons/ram.png");
+				memory = make_item("custom-icons/ram.png", percent_w);
 				break;
 			case Settings::CustomItem::Battery:
 				if(const auto p{SysInfo::get_power()}; p && p->battery_)
-					battery = make_item("charging-icons/static/battery.png");
+					battery = make_item("charging-icons/static/battery.png", percent_w);
+				break;
+			case Settings::CustomItem::Desktop:
+				desktop = make_item("custom-icons/desktop.png", 0.f);
 				break;
 		}
 	}
 
 	refresh_usage();
 	refresh_battery();
+	refresh_desktop();
+	update_width();
+	resized = on_resize;
 }
 
 void stop() {
@@ -187,10 +247,12 @@ void stop() {
 		return;
 	SysInfo::Usage::stop();
 	context->destroy(row);
+	resized = nullptr;
 	row     = {};
 	cpu     = {};
 	memory  = {};
 	battery = {};
+	desktop = {};
 }
 
 bool is_alive() {
@@ -204,7 +266,9 @@ void on_sysinfo(SysInfo::Update u) {
 		refresh_usage();
 	if(SysInfo::has_flag(u, SysInfo::Update::Power))
 		refresh_battery();
-	if(SysInfo::has_flag(u, SysInfo::Update::Usage | SysInfo::Update::Power))
+	if(SysInfo::has_flag(u, SysInfo::Update::Desktop))
+		refresh_desktop();
+	if(SysInfo::has_flag(u, SysInfo::Update::Usage | SysInfo::Update::Power | SysInfo::Update::Desktop))
 		Island::request_redraw(true);
 }
 
