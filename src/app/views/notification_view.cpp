@@ -49,6 +49,9 @@ optional<SysInfo::Notification> take_next() {
 }
 
 bool can_open() {
+	// A swipe raises the priority while the pointer is down; on_swipe_page calls on_idle once it settles.
+	if(Island::get_island().current_priority_ > Island::k_priority_sys_info)
+		return false;
 	switch(Island::get_state()) {
 		case StateType::Clock:
 		case StateType::Lyrics:
