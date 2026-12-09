@@ -46,7 +46,6 @@ bool is_open() {
 	return static_cast<bool>(content);
 }
 
-// Pops queued notifications until one is worth showing.
 optional<SysInfo::Notification> take_next() {
 	while(auto n{SysInfo::take_notification()}) {
 		if(n->urgency_ != k_urgency_low)
@@ -87,7 +86,6 @@ void open_next() {
 	switch_state(StateType::Notification);
 }
 
-// A notification that replaces the one on screen takes its place; the card is rebuilt and the timer restarts.
 void replace_current() {
 	const auto n{SysInfo::take_replacement(current.ticket_)};
 	if(!n)

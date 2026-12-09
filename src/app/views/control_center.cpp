@@ -320,7 +320,6 @@ Handle make_slider(Handle parent, Slider s, string_view label) {
 	context->text(title).set_text(label);
 	n.percent_ = Widgets::make_text(*context, header, fonts.label_, k_ink_off_dim);
 
-	// The hit area is taller than the track so the bar is easy to grab.
 	n.hit_ = context->create_group(n.block_, Frame{0.f, 0.f, 0.f, k_hit_h});
 	context->set_size_mode(n.hit_, Object::Axis::Horizontal, Object::SizeMode::Grow);
 	context->set_layout(n.hit_, Widgets::row(0.f));

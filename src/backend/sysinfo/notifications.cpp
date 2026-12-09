@@ -58,7 +58,6 @@ deque<Pending>                   pending{};
 deque<Known>                     known{}; // ids of notifications that may be on screen
 uint64_t                         last_ticket{};
 
-// Appends the UTF-8 encoding of a code point.
 void append_utf8(string& out, uint32_t cp) {
 	if(cp < 0x80) {
 		out += static_cast<char>(cp);

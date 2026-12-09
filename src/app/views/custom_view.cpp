@@ -156,7 +156,6 @@ float measure() {
 	return max(Widgets::k_page_min_width, ceil(total + 2 * k_pad));
 }
 
-// Returns true if the width changed.
 bool update_width() {
 	const float next{measure()};
 	if(next == width)

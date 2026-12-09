@@ -86,7 +86,6 @@ void close_bus() {
 	bus    = sd_bus_flush_close_unref(bus);
 }
 
-// Without logind the brightness is still shown, just not writable.
 void open_bus() {
 	const char* unique_name{};
 	if(sd_bus_open_system(&bus) < 0) {
