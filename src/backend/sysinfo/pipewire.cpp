@@ -101,8 +101,8 @@ const pw_node_events k_node_events{[] {
 	return e;
 }()};
 
-// ALSA sinks keep their real volume and mute on the device Route; the node's Props only mirror it, and
-// writing them changes nothing audible. The mirror is what on_node_param reads back.
+// ALSA sinks keep their real volume and mute on the device Route, which is also what WirePlumber writes.
+// The node's Props mirror it, and that mirror is what on_node_param reads back.
 void on_device_param(void*, int, uint32_t id, uint32_t, uint32_t, const spa_pod* param) {
 	if(id != SPA_PARAM_Route || !param || !spa_pod_is_object_type(param, SPA_TYPE_OBJECT_ParamRoute))
 		return;
@@ -395,7 +395,8 @@ optional<Volume> get_volume() {
 	return current;
 }
 
-// Sends Props to the device Route when the sink has one, otherwise to the node itself.
+// Sends Props to the device Route when the sink has one. Otherwise they go to the node, where they set the
+// soft volume of its audioconvert stage: audible, but stacked on top of the hardware volume and invisible to it.
 void write_props(const spa_pod* props) {
 	if(device && route_index >= 0) {
 		array<uint8_t, 768> buffer{};
