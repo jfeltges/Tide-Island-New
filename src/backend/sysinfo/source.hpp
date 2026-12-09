@@ -222,4 +222,7 @@ bool dispatch();
 /// @brief Pops the oldest queued notification.
 std::optional<Notification> take();
 
+/// @brief Pops the queued notification that replaces the taken one with this ticket.
+std::optional<Notification> take_replacement(uint64_t ticket);
+
 }

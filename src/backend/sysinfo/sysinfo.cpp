@@ -196,4 +196,8 @@ optional<Notification> take_notification() {
 	return Notifications::take();
 }
 
+optional<Notification> take_replacement(uint64_t ticket) {
+	return Notifications::take_replacement(ticket);
+}
+
 }

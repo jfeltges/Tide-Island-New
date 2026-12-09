@@ -22,14 +22,41 @@ using namespace std;
 namespace {
 
 constexpr const char* k_iface{"org.freedesktop.Notifications"};
-constexpr const char* k_rule{"type='method_call',interface='org.freedesktop.Notifications',member='Notify'"};
+constexpr const char* k_call_rule{"type='method_call',interface='org.freedesktop.Notifications',member='Notify'"};
+// The server's reply carries the id the notification got, which a later replaces_id refers to.
+constexpr const char* k_return_rule{"type='method_return',sender='org.freedesktop.Notifications'"};
 constexpr size_t      k_queue_cap{8};
+constexpr size_t      k_pending_cap{16};
+constexpr size_t      k_known_cap{32};
+
+// The server-side id is what a replaces_id names, but it is only known once the server has replied.
+struct Queued {
+	SysInfo::Notification notification_{}; // its ticket_ is set when it is handed out
+	uint64_t              ticket_{};
+	uint32_t              id_{};
+	uint32_t              replaces_{};
+};
+
+struct Known {
+	uint64_t ticket_{};
+	uint32_t id_{};
+};
+
+// A Notify call whose reply has not been seen yet; replies are matched on caller and serial.
+struct Pending {
+	string   caller_{};
+	uint64_t serial_{};
+	uint64_t ticket_{};
+};
 
 // This connection only listens: after BecomeMonitor the daemon rejects anything it sends.
 sd_bus*                          bus{};
 int                              watched_fd{-1};
 bool                             has_new{};
-deque<SysInfo::Notification>     queue{};
+deque<Queued>                    queue{};
+deque<Pending>                   pending{};
+deque<Known>                     known{}; // ids of notifications that may be on screen
+uint64_t                         last_ticket{};
 
 // Appends the UTF-8 encoding of a code point.
 void append_utf8(string& out, uint32_t cp) {
@@ -144,10 +171,29 @@ int read_urgency(sd_bus_message* m, uint8_t& urgency) {
 	return r;
 }
 
+// Adds a notification, or replaces the queued one it replaces. Returns true if it is new to the queue.
+bool enqueue(Queued&& q) {
+	if(q.replaces_ != 0) {
+		const auto it{ranges::find(queue, q.replaces_, &Queued::id_)};
+		if(it != queue.end()) {
+			*it = std::move(q);
+			return false;
+		}
+	}
+	if(queue.size() == k_queue_cap)
+		queue.pop_front();
+	queue.push_back(std::move(q));
+	return true;
+}
+
+void remember(uint64_t ticket, uint32_t id) {
+	if(known.size() == k_known_cap)
+		known.pop_front();
+	known.push_back(Known{ticket, id});
+}
+
 // Notify(susssasa{sv}i)
-void on_message(sd_bus_message* m) {
-	if(!sd_bus_message_is_method_call(m, k_iface, "Notify"))
-		return;
+void on_call(sd_bus_message* m) {
 	const char*          app{};
 	const char*          icon{};
 	const char*          summary{};
@@ -163,10 +209,44 @@ void on_message(sd_bus_message* m) {
 	n.body_    = plain(body);
 	if(n.summary_.empty() && n.body_.empty())
 		return;
-	if(queue.size() == k_queue_cap)
-		queue.pop_front();
-	queue.push_back(std::move(n));
-	has_new = true;
+
+	uint64_t serial{};
+	const char* caller{sd_bus_message_get_sender(m)};
+	const uint64_t ticket{++last_ticket};
+	if(caller && sd_bus_message_get_cookie(m, &serial) >= 0) {
+		if(pending.size() == k_pending_cap)
+			pending.pop_front();
+		pending.push_back(Pending{caller, serial, ticket});
+	}
+	// A replacing call is answered with the id it replaces.
+	if(replaces != 0)
+		remember(ticket, replaces);
+	if(enqueue(Queued{std::move(n), ticket, replaces, replaces}))
+		has_new = true;
+}
+
+// The reply to a Notify call is the notification's id.
+void on_return(sd_bus_message* m) {
+	const char* destination{sd_bus_message_get_destination(m)};
+	uint64_t    serial{};
+	uint32_t    id{};
+	if(!destination || !sd_bus_message_has_signature(m, "u") || sd_bus_message_get_reply_cookie(m, &serial) < 0)
+		return;
+	const auto it{ranges::find_if(pending, [&](const Pending& p) { return p.serial_ == serial && p.caller_ == destination; })};
+	if(it == pending.end() || sd_bus_message_read(m, "u", &id) < 0)
+		return;
+	if(const auto q{ranges::find(queue, it->ticket_, &Queued::ticket_)}; q != queue.end())
+		q->id_ = id;
+	remember(it->ticket_, id);
+	pending.erase(it);
+}
+
+void on_message(sd_bus_message* m) {
+	uint8_t type{};
+	if(sd_bus_message_is_method_call(m, k_iface, "Notify"))
+		on_call(m);
+	else if(sd_bus_message_get_type(m, &type) >= 0 && type == SD_BUS_MESSAGE_METHOD_RETURN)
+		on_return(m);
 }
 
 // Takes each message out of sd-bus instead of dispatching it: dispatching a method call that is not ours
@@ -213,7 +293,7 @@ bool init() {
 	sd_bus_set_method_call_timeout(bus, Dbus::k_call_timeout_us);
 
 	const int fd{sd_bus_get_fd(bus)};
-	if(sd_bus_call_method(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.Monitoring", "BecomeMonitor", nullptr, nullptr, "asu", 1, k_rule, 0u) < 0 ||
+	if(sd_bus_call_method(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.Monitoring", "BecomeMonitor", nullptr, nullptr, "asu", 2, k_call_rule, k_return_rule, 0u) < 0 ||
 		fd < 0 || !Detail::watch(fd, Detail::Tag::Notify, EPOLLIN)) {
 		shutdown();
 		return false;
@@ -229,6 +309,8 @@ void shutdown() {
 	watched_fd = -1;
 	bus        = sd_bus_flush_close_unref(bus);
 	queue.clear();
+	pending.clear();
+	known.clear();
 	has_new = false;
 }
 
@@ -246,8 +328,22 @@ bool dispatch() {
 optional<Notification> take() {
 	if(queue.empty())
 		return nullopt;
-	Notification n{std::move(queue.front())};
+	Notification n{std::move(queue.front().notification_)};
+	n.ticket_ = queue.front().ticket_;
 	queue.pop_front();
+	return n;
+}
+
+optional<Notification> take_replacement(uint64_t ticket) {
+	const auto id{ranges::find(known, ticket, &Known::ticket_)};
+	if(id == known.end())
+		return nullopt;
+	const auto it{ranges::find(queue, id->id_, &Queued::replaces_)};
+	if(it == queue.end())
+		return nullopt;
+	Notification n{std::move(it->notification_)};
+	n.ticket_ = it->ticket_;
+	queue.erase(it);
 	return n;
 }
 

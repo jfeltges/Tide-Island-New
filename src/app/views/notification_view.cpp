@@ -80,6 +80,19 @@ void open_next() {
 	switch_state(StateType::Notification);
 }
 
+// A notification that replaces the one on screen takes its place; the card is rebuilt and the timer restarts.
+void replace_current() {
+	const auto n{SysInfo::take_replacement(current.ticket_)};
+	if(!n)
+		return;
+	if(n->urgency_ == k_urgency_low) {
+		NotificationView::dismiss();
+		return;
+	}
+	current = *n;
+	switch_state(StateType::Notification);
+}
+
 void add_line(const string& text, FontHandle font, const Color& color) {
 	if(text.empty())
 		return;
@@ -104,7 +117,11 @@ void on_idle() {
 }
 
 void on_sysinfo(SysInfo::Update u) {
-	if(SysInfo::has_flag(u, SysInfo::Update::Notification))
+	if(!SysInfo::has_flag(u, SysInfo::Update::Notification))
+		return;
+	if(is_open())
+		replace_current();
+	else
 		on_idle();
 }
 

@@ -96,6 +96,7 @@ struct Desktop {
 struct Notification {
 	std::string app_{}, summary_{}, body_{};
 	uint8_t     urgency_{1}; // 0 low, 1 normal, 2 critical
+	uint64_t    ticket_{};   // names this notification to take_replacement()
 };
 
 /// @brief Initializes all sources and the epoll fd.
@@ -139,7 +140,12 @@ void set_listener(void (*listener)(Update));
 [[nodiscard]] std::optional<Desktop> get_desktop();
 
 /// @brief Pops the oldest queued notification (queue cap 8, drops the oldest when full).
+/// A notification that replaces a queued one takes its place in the queue.
 [[nodiscard]] std::optional<Notification> take_notification();
+
+/// @brief Pops the queued notification that replaces the taken one with this ticket.
+/// Works when the server's reply was seen, which is almost always before the notification is taken.
+[[nodiscard]] std::optional<Notification> take_replacement(uint64_t ticket);
 
 // Writes are fire-and-forget. State comes back through the normal change signals, so the UI never
 // shows a value it did not read.
