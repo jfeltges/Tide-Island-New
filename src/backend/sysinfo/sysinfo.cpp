@@ -56,10 +56,14 @@ void init() {
 	Backlight::init();
 	Supply::init();
 	Kwin::init();
+	Network::init();
+	Bluez::init();
 }
 
 void shutdown() {
 	Usage::stop();
+	Bluez::shutdown();
+	Network::shutdown();
 	Kwin::shutdown();
 	Supply::shutdown();
 	Backlight::shutdown();
@@ -104,6 +108,18 @@ void process() {
 			case Detail::Tag::Kwin:
 				changed = changed | Kwin::dispatch();
 				break;
+			case Detail::Tag::Network:
+				if(Network::dispatch())
+					changed = changed | Update::Wifi;
+				break;
+			case Detail::Tag::Bluetooth:
+				if(Bluez::dispatch())
+					changed = changed | Update::Bluetooth;
+				break;
+			case Detail::Tag::Logind:
+				if(Backlight::dispatch_bus())
+					changed = changed | Update::Brightness;
+				break;
 		}
 	}
 	if(changed != Update::None && listener)
@@ -136,6 +152,34 @@ optional<Desktop> get_desktop() {
 
 void set_night_light(bool is_on) {
 	Kwin::set_night_light(is_on);
+}
+
+optional<Wifi> get_wifi() {
+	return Network::get_wifi();
+}
+
+optional<Bluetooth> get_bluetooth() {
+	return Bluez::get_bluetooth();
+}
+
+void set_volume(float level) {
+	Pipewire::set_volume(level);
+}
+
+void set_muted(bool is_muted) {
+	Pipewire::set_muted(is_muted);
+}
+
+void set_brightness(float level) {
+	Backlight::set_brightness(level);
+}
+
+void set_wifi_enabled(bool is_enabled) {
+	Network::set_wifi_enabled(is_enabled);
+}
+
+void set_bluetooth_powered(bool is_powered) {
+	Bluez::set_bluetooth_powered(is_powered);
 }
 
 }

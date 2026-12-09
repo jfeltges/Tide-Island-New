@@ -2,7 +2,9 @@ pkg_check_modules(SYSINFO_SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
 
 add_library(tide_sysinfo STATIC
         backlight.cpp
+        bluetooth.cpp
         kwin.cpp
+        network.cpp
         pipewire.cpp
         power.cpp
         spectrum.cpp

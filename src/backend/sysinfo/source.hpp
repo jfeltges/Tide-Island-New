@@ -17,6 +17,9 @@ enum class Tag : uint8_t {
 	PowerPoll,
 	Usage,
 	Kwin,
+	Network,
+	Bluetooth,
+	Logind,
 };
 
 /// @brief Registers fd with the epoll instance for events; returns true on success.
@@ -44,12 +47,24 @@ pw_loop* get_loop();
 /// @brief Returns current volume, or nullopt if unavailable.
 std::optional<Volume> get_volume();
 
+/// @brief Writes the perceptual level to every channel of the default sink; the new value arrives through dispatch().
+void set_volume(float level);
+
+/// @brief Mutes or unmutes the default sink; the new value arrives through dispatch().
+void set_muted(bool is_muted);
+
 }
 
 namespace SysInfo::Backlight {
 
 /// @brief Finds a backlight device and watches its brightness.
 void init();
+
+/// @brief Processes logind replies on the write connection, then re-reads brightness; returns true if it changed.
+bool dispatch_bus();
+
+/// @brief Asks logind to set the backlight to level 0..1; the new value arrives through dispatch().
+void set_brightness(float level);
 
 /// @brief Stops watching the backlight device.
 void shutdown();
@@ -128,5 +143,43 @@ std::optional<NightLight> get_night_light();
 
 /// @brief Suspends Night Light (inhibit, cookie kept) or resumes it (uninhibit that cookie).
 void set_night_light(bool is_on);
+
+}
+
+namespace SysInfo::Network {
+
+/// @brief Connects to NetworkManager on the system bus; returns false if it or a wireless device is missing.
+bool init();
+
+/// @brief Drops the NetworkManager connection.
+void shutdown();
+
+/// @brief Processes pending NetworkManager signals; returns true if Wi-Fi state changed or the connection was lost.
+bool dispatch();
+
+/// @brief Returns Wi-Fi state, or nullopt if not connected.
+std::optional<Wifi> get_wifi();
+
+/// @brief Sets WirelessEnabled without waiting for the result.
+void set_wifi_enabled(bool is_enabled);
+
+}
+
+namespace SysInfo::Bluez {
+
+/// @brief Connects to BlueZ on the system bus; returns false if it or an adapter is missing.
+bool init();
+
+/// @brief Drops the BlueZ connection.
+void shutdown();
+
+/// @brief Processes pending BlueZ signals; returns true if Bluetooth state changed or the connection was lost.
+bool dispatch();
+
+/// @brief Returns Bluetooth state, or nullopt if not connected.
+std::optional<Bluetooth> get_bluetooth();
+
+/// @brief Sets Powered on the first adapter without waiting for the result.
+void set_bluetooth_powered(bool is_powered);
 
 }

@@ -8,6 +8,7 @@
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/props.h>
+#include <spa/pod/builder.h>
 #include <spa/pod/iter.h>
 #include <spa/utils/json.h>
 #include <sys/epoll.h>
@@ -21,6 +22,8 @@ using namespace std;
 using namespace std::chrono_literals;
 
 namespace {
+
+constexpr float k_max_level{1.5f}; // 150%, the usual desktop ceiling
 
 struct Sink {
 	uint32_t id_{};
@@ -42,6 +45,7 @@ spa_hook node_hook{};
 uint32_t metadata_id{SPA_ID_INVALID};
 uint32_t node_id{SPA_ID_INVALID};
 
+uint32_t                  channel_count{}; // of the bound node, as last reported
 vector<Sink>              sinks{};
 string                    default_sink{};
 optional<SysInfo::Volume> current{};
@@ -74,6 +78,7 @@ void on_node_param(void*, int, uint32_t id, uint32_t, uint32_t, const spa_pod* p
 	// Nodes may emit several Props objects; only the one carrying volumes matters.
 	if(n == 0)
 		return;
+	channel_count = n;
 	const float peak{*max_element(vols.begin(), vols.begin() + n)};
 	set_volume(SysInfo::Volume{.level_ = cbrt(peak), .is_muted_ = is_muted});
 }
@@ -90,8 +95,9 @@ void unbind_node() {
 		return;
 	spa_hook_remove(&node_hook);
 	pw_proxy_destroy(reinterpret_cast<pw_proxy*>(node));
-	node    = nullptr;
-	node_id = SPA_ID_INVALID;
+	node          = nullptr;
+	node_id       = SPA_ID_INVALID;
+	channel_count = 0;
 }
 
 void rebind_node() {
@@ -307,6 +313,35 @@ pw_loop* get_loop() {
 
 optional<Volume> get_volume() {
 	return current;
+}
+
+void set_volume(float level) {
+	if(!node || channel_count == 0)
+		return;
+	// The reader takes the cube root of the loudest channel, so every channel gets level^3 back.
+	const float                  linear{pow(clamp(level, 0.f, k_max_level), 3.f)};
+	array<float, 64>             vols{};
+	array<uint8_t, 512>          buffer{};
+	spa_pod_builder              builder{};
+	spa_pod_builder_init(&builder, buffer.data(), buffer.size());
+	fill_n(vols.begin(), channel_count, linear);
+	const auto* pod{static_cast<const spa_pod*>(spa_pod_builder_add_object(&builder,
+		SPA_TYPE_OBJECT_Props,
+		SPA_PARAM_Props,
+		SPA_PROP_channelVolumes,
+		SPA_POD_Array(sizeof(float), SPA_TYPE_Float, channel_count, vols.data())))};
+	pw_node_set_param(node, SPA_PARAM_Props, 0, pod);
+}
+
+void set_muted(bool is_muted) {
+	if(!node)
+		return;
+	array<uint8_t, 64> buffer{};
+	spa_pod_builder    builder{};
+	spa_pod_builder_init(&builder, buffer.data(), buffer.size());
+	const auto* pod{static_cast<const spa_pod*>(
+		spa_pod_builder_add_object(&builder, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props, SPA_PROP_mute, SPA_POD_Bool(is_muted)))};
+	pw_node_set_param(node, SPA_PARAM_Props, 0, pod);
 }
 
 }
