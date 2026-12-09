@@ -252,10 +252,7 @@ void init(const Resources& arg_resources) {
 	ctx.on(bg, Object::EventType::HoverEnter | Object::EventType::HoverLeave, on_hovered);
 
 	SysInfoView::init(ctx, {.value_ = resources.main_font_, .label_ = resources.title_}, StateManager::switch_state);
-	NotificationView::init(ctx,
-		{.summary_ = resources.title_, .body_ = resources.artist_, .app_ = resources.time_},
-		StateManager::switch_state,
-		[] { StateManager::switch_state(resting_state); });
+	NotificationView::init(ctx, StateManager::switch_state, [] { StateManager::switch_state(resting_state); });
 	SwipeView::init(ctx, {.clock_ = resources.main_font_, .text_ = resources.title_}, on_swipe_page);
 }
 

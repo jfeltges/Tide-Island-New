@@ -16,7 +16,11 @@ namespace {
 
 constexpr float k_width{400.f};
 constexpr float k_height{68.f};
-constexpr float k_pad{28.f};
+constexpr float k_pad{38.f};
+constexpr float k_line_gap{7.f};
+constexpr unsigned k_app_size{11};
+constexpr unsigned k_summary_size{14};
+constexpr unsigned k_body_size{12};
 constexpr auto  k_normal_time{5s};
 constexpr auto  k_critical_time{10s};
 
@@ -26,7 +30,9 @@ constexpr uint8_t k_urgency_critical{2};
 const Color k_app_color{1.f, 1.f, 1.f, .55f};
 const Color k_body_color{1.f, 1.f, 1.f, .78f};
 
-NotificationView::Fonts fonts{};
+FontHandle              app_font{};
+FontHandle              summary_font{};
+FontHandle              body_font{};
 Object::Context*        context{};
 Object::Handle          content{};
 Timer::EventHandle      hide_timer{};
@@ -106,9 +112,11 @@ void add_line(const string& text, FontHandle font, const Color& color) {
 
 namespace NotificationView {
 
-void init(Object::Context& arg_ctx, const Fonts& f, void (*arg_switch_state)(StateType), void (*arg_leave)()) {
+void init(Object::Context& arg_ctx, void (*arg_switch_state)(StateType), void (*arg_leave)()) {
 	context      = &arg_ctx;
-	fonts        = f;
+	app_font     = Api::load_font("Sans Serif", k_app_size, Text::Weight::Medium);
+	summary_font = Api::load_font("Sans Serif", k_summary_size, Text::Weight::Bold);
+	body_font    = Api::load_font("Sans Serif", k_body_size, Text::Weight::Medium);
 	switch_state = arg_switch_state;
 	leave        = arg_leave;
 }
@@ -144,14 +152,14 @@ void start(Object::Handle bg) {
 	Object::LayoutData column{};
 	column.dir_     = Object::Direction::Column;
 	column.padding_ = Object::Insets::xy(k_pad, 0.f);
-	column.spacing_ = 3.f;
+	column.spacing_ = k_line_gap;
 	column.justify_ = Object::Justify::Center;
 	context->set_layout(content, column);
 
-	add_line(current.app_, fonts.app_, k_app_color);
-	add_line(current.summary_.empty() ? current.body_ : current.summary_, fonts.summary_, Color::k_white);
+	add_line(current.app_, app_font, k_app_color);
+	add_line(current.summary_.empty() ? current.body_ : current.summary_, summary_font, Color::k_white);
 	if(!current.summary_.empty())
-		add_line(current.body_, fonts.body_, k_body_color);
+		add_line(current.body_, body_font, k_body_color);
 
 	context->set_opacity(content, 0.f);
 	context->animate(Object::TAnimDesc{.h_ = content, .to_ = 1.f, .t_ = Timings::k_smooth, .delay_ = 0.f, .p_ = Prop::Opacity});

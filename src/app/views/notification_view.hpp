@@ -9,16 +9,9 @@
 // the island is at rest again.
 namespace NotificationView {
 
-/// @brief Font handles used by the notification view.
-struct Fonts {
-	FontHandle summary_{};
-	FontHandle body_{};
-	FontHandle app_{};
-};
-
-/// @brief Registers the context, fonts and the two state-switch callbacks.
+/// @brief Registers the context and the two state-switch callbacks, and loads the view's fonts.
 /// `switch_state` opens the notification state; `leave` returns the island to its resting page.
-void init(Object::Context& ctx, const Fonts& fonts, void (*switch_state)(StateType), void (*leave)());
+void init(Object::Context& ctx, void (*switch_state)(StateType), void (*leave)());
 
 /// @brief Shows the next queued notification if the island is at rest or showing an OSD.
 void on_idle();
