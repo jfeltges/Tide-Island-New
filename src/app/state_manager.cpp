@@ -4,6 +4,7 @@
 
 #include "app/island.hpp"
 #include "app/settings.hpp"
+#include "app/views/control_center.hpp"
 #include "app/views/music_player.hpp"
 #include "app/views/swipe_view.hpp"
 #include "app/views/sysinfo.hpp"
@@ -86,9 +87,13 @@ bool is_expended(StateType type) {
 }
 
 void on_bg_click(const Object::Event& e) {
-	if(e.button_ == Object::Button::Left) {
-		StateManager::switch_state(is_expended(Island::get_state()) ? resting_state : StateType::MusicPlayer);
-	}
+	const StateType state{Island::get_state()};
+	if(e.button_ == Object::Button::Left)
+		StateManager::switch_state(is_expended(state) ? resting_state : StateType::MusicPlayer);
+	else if(e.button_ == Object::Button::Right && state == StateType::ControlCenter)
+		StateManager::switch_state(resting_state);
+	else if(e.button_ == Object::Button::Right && !is_expended(state))
+		StateManager::switch_state(StateType::ControlCenter);
 }
 
 void hover(bool is_on);
@@ -286,6 +291,15 @@ void switch_state(const StateType state) {
 				.artist_ = resources.artist_,
 				.time_   = resources.time_,
 			});
+	} else if(state == StateType::ControlCenter) {
+		resize(420, 352, true, 28);
+		ControlCenterView::start(ctx,
+			bg,
+			{
+				.title_ = resources.title_,
+				.label_ = resources.artist_,
+				.small_ = resources.time_,
+			});
 	} else if(state == StateType::Osd) {
 		resize(SysInfoView::get_width(), 38, false, 19);
 		SysInfoView::start(bg);
@@ -303,6 +317,9 @@ void stop() {
 			break;
 		case StateType::MusicPlayer:
 			MusicPlayerView::stop();
+			break;
+		case StateType::ControlCenter:
+			ControlCenterView::stop();
 			break;
 		case StateType::Osd:
 			SysInfoView::stop();

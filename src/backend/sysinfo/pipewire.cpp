@@ -8,8 +8,10 @@
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/props.h>
+#include <spa/param/route.h>
 #include <spa/pod/builder.h>
 #include <spa/pod/iter.h>
+#include <spa/pod/parser.h>
 #include <spa/utils/json.h>
 #include <sys/epoll.h>
 
@@ -28,6 +30,7 @@ constexpr float k_max_level{1.5f}; // 150%, the usual desktop ceiling
 struct Sink {
 	uint32_t id_{};
 	string   name_{};
+	uint32_t device_id_{SPA_ID_INVALID}; // the device whose Route owns this sink's volume and mute, if any
 };
 
 pw_loop*     loop{};
@@ -36,14 +39,19 @@ pw_core*     core{};
 pw_registry* registry{};
 pw_metadata* metadata{};
 pw_node*     node{};
+pw_device*   device{};
 
 spa_hook core_hook{};
 spa_hook registry_hook{};
 spa_hook metadata_hook{};
 spa_hook node_hook{};
+spa_hook device_hook{};
 
 uint32_t metadata_id{SPA_ID_INVALID};
 uint32_t node_id{SPA_ID_INVALID};
+uint32_t node_device_id{SPA_ID_INVALID};
+int32_t  route_device{-1}; // card.profile.device of the bound node: which Route entry is its own
+int32_t  route_index{-1}; // active output Route of the device, -1 until it is reported
 
 uint32_t                  channel_count{}; // of the bound node, as last reported
 vector<Sink>              sinks{};
@@ -83,14 +91,82 @@ void on_node_param(void*, int, uint32_t id, uint32_t, uint32_t, const spa_pod* p
 	set_volume(SysInfo::Volume{.level_ = cbrt(peak), .is_muted_ = is_muted});
 }
 
+void on_node_info(void*, const pw_node_info* info);
+
 const pw_node_events k_node_events{[] {
 	pw_node_events e{};
 	e.version = PW_VERSION_NODE_EVENTS;
+	e.info    = on_node_info;
 	e.param   = on_node_param;
 	return e;
 }()};
 
+// ALSA sinks keep their real volume and mute on the device Route; the node's Props only mirror it, and
+// writing them changes nothing audible. The mirror is what on_node_param reads back.
+void on_device_param(void*, int, uint32_t id, uint32_t, uint32_t, const spa_pod* param) {
+	if(id != SPA_PARAM_Route || !param || !spa_pod_is_object_type(param, SPA_TYPE_OBJECT_ParamRoute))
+		return;
+	int32_t  index{-1};
+	int32_t  route_dev{-1};
+	uint32_t direction{};
+	if(spa_pod_parse_object(param,
+		   SPA_TYPE_OBJECT_ParamRoute,
+		   nullptr,
+		   SPA_PARAM_ROUTE_index,
+		   SPA_POD_Int(&index),
+		   SPA_PARAM_ROUTE_direction,
+		   SPA_POD_Id(&direction),
+		   SPA_PARAM_ROUTE_device,
+		   SPA_POD_Int(&route_dev)) >= 0 &&
+		direction == SPA_DIRECTION_OUTPUT && route_dev == route_device)
+		route_index = index;
+}
+
+const pw_device_events k_device_events{[] {
+	pw_device_events e{};
+	e.version = PW_VERSION_DEVICE_EVENTS;
+	e.param   = on_device_param;
+	return e;
+}()};
+
+void unbind_device() {
+	if(!device)
+		return;
+	spa_hook_remove(&device_hook);
+	pw_proxy_destroy(reinterpret_cast<pw_proxy*>(device));
+	device      = nullptr;
+	route_index = -1;
+}
+
+void bind_device() {
+	if(node_device_id == SPA_ID_INVALID || route_device < 0)
+		return;
+	device = static_cast<pw_device*>(
+		pw_registry_bind(registry, node_device_id, PW_TYPE_INTERFACE_Device, PW_VERSION_DEVICE, 0));
+	if(!device)
+		return;
+	pw_device_add_listener(device, &device_hook, &k_device_events, nullptr);
+	array<uint32_t, 1> ids{SPA_PARAM_Route};
+	pw_device_subscribe_params(device, ids.data(), ids.size());
+}
+
+// The registry only announces a few node properties; the Route entry number comes with the full set.
+void on_node_info(void*, const pw_node_info* info) {
+	if(!(info->change_mask & PW_NODE_CHANGE_MASK_PROPS) || !info->props)
+		return;
+	const char*   text{spa_dict_lookup(info->props, "card.profile.device")};
+	const int32_t next{text ? static_cast<int32_t>(strtol(text, nullptr, 10)) : -1};
+	if(next == route_device)
+		return;
+	unbind_device();
+	route_device = next;
+	bind_device();
+}
+
 void unbind_node() {
+	unbind_device();
+	route_device   = -1;
+	node_device_id = SPA_ID_INVALID;
 	if(!node)
 		return;
 	spa_hook_remove(&node_hook);
@@ -113,7 +189,8 @@ void rebind_node() {
 	node = static_cast<pw_node*>(pw_registry_bind(registry, id, PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, 0));
 	if(!node)
 		return;
-	node_id = id;
+	node_id        = id;
+	node_device_id = it->device_id_;
 	pw_node_add_listener(node, &node_hook, &k_node_events, nullptr);
 	array<uint32_t, 1> ids{SPA_PARAM_Props};
 	pw_node_subscribe_params(node, ids.data(), ids.size());
@@ -144,7 +221,10 @@ void on_global(void*, uint32_t id, uint32_t, const char* type, uint32_t, const s
 		const char* name{spa_dict_lookup(props, PW_KEY_NODE_NAME)};
 		if(!cls || !name || strcmp(cls, "Audio/Sink") != 0)
 			return;
-		sinks.push_back({id, name});
+		const char* device_id{spa_dict_lookup(props, PW_KEY_DEVICE_ID)};
+		sinks.push_back({.id_ = id,
+			.name_            = name,
+			.device_id_       = device_id ? static_cast<uint32_t>(strtoul(device_id, nullptr, 10)) : SPA_ID_INVALID});
 		if(default_sink == name)
 			rebind_node();
 	} else if(strcmp(type, PW_TYPE_INTERFACE_Metadata) == 0 && !metadata) {
@@ -315,33 +395,54 @@ optional<Volume> get_volume() {
 	return current;
 }
 
+// Sends Props to the device Route when the sink has one, otherwise to the node itself.
+void write_props(const spa_pod* props) {
+	if(device && route_index >= 0) {
+		array<uint8_t, 768> buffer{};
+		spa_pod_builder     builder{};
+		spa_pod_builder_init(&builder, buffer.data(), buffer.size());
+		const auto* route{static_cast<const spa_pod*>(spa_pod_builder_add_object(&builder,
+			SPA_TYPE_OBJECT_ParamRoute,
+			SPA_PARAM_Route,
+			SPA_PARAM_ROUTE_index,
+			SPA_POD_Int(route_index),
+			SPA_PARAM_ROUTE_device,
+			SPA_POD_Int(route_device),
+			SPA_PARAM_ROUTE_props,
+			SPA_POD_Pod(props),
+			SPA_PARAM_ROUTE_save,
+			SPA_POD_Bool(true)))};
+		pw_device_set_param(device, SPA_PARAM_Route, 0, route);
+	} else if(node) {
+		pw_node_set_param(node, SPA_PARAM_Props, 0, props);
+	}
+}
+
 void set_volume(float level) {
-	if(!node || channel_count == 0)
+	if(channel_count == 0)
 		return;
 	// The reader takes the cube root of the loudest channel, so every channel gets level^3 back.
-	const float                  linear{pow(clamp(level, 0.f, k_max_level), 3.f)};
-	array<float, 64>             vols{};
-	array<uint8_t, 512>          buffer{};
-	spa_pod_builder              builder{};
+	const float         linear{pow(clamp(level, 0.f, k_max_level), 3.f)};
+	array<float, 64>    vols{};
+	array<uint8_t, 512> buffer{};
+	spa_pod_builder     builder{};
 	spa_pod_builder_init(&builder, buffer.data(), buffer.size());
 	fill_n(vols.begin(), channel_count, linear);
-	const auto* pod{static_cast<const spa_pod*>(spa_pod_builder_add_object(&builder,
+	const auto* props{static_cast<const spa_pod*>(spa_pod_builder_add_object(&builder,
 		SPA_TYPE_OBJECT_Props,
 		SPA_PARAM_Props,
 		SPA_PROP_channelVolumes,
 		SPA_POD_Array(sizeof(float), SPA_TYPE_Float, channel_count, vols.data())))};
-	pw_node_set_param(node, SPA_PARAM_Props, 0, pod);
+	write_props(props);
 }
 
 void set_muted(bool is_muted) {
-	if(!node)
-		return;
 	array<uint8_t, 64> buffer{};
 	spa_pod_builder    builder{};
 	spa_pod_builder_init(&builder, buffer.data(), buffer.size());
-	const auto* pod{static_cast<const spa_pod*>(
+	const auto* props{static_cast<const spa_pod*>(
 		spa_pod_builder_add_object(&builder, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props, SPA_PROP_mute, SPA_POD_Bool(is_muted)))};
-	pw_node_set_param(node, SPA_PARAM_Props, 0, pod);
+	write_props(props);
 }
 
 }
