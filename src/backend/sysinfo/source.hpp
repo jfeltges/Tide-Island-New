@@ -20,6 +20,7 @@ enum class Tag : uint8_t {
 	Network,
 	Bluetooth,
 	Logind,
+	ScreenBrightness,
 	Notify,
 };
 
@@ -58,7 +59,7 @@ void set_muted(bool is_muted);
 
 namespace SysInfo::Backlight {
 
-/// @brief Finds a backlight device and watches its brightness.
+/// @brief Uses PowerDevil when it runs, otherwise finds a sysfs backlight device and watches its brightness.
 void init();
 
 /// @brief Processes logind replies on the write connection, then re-reads brightness; returns true if it changed.
@@ -75,6 +76,28 @@ bool dispatch();
 
 /// @brief Returns current brightness 0..1, or nullopt if unavailable.
 std::optional<float> get_brightness();
+
+}
+
+namespace SysInfo::ScreenBrightness {
+
+/// @brief Connects to PowerDevil on the session bus and picks the built-in display; returns false if it is unavailable.
+bool init();
+
+/// @brief Drops the PowerDevil connection.
+void shutdown();
+
+/// @brief Returns true while connected to PowerDevil.
+bool is_active();
+
+/// @brief Processes pending PowerDevil signals; returns true if brightness changed or the connection was lost.
+bool dispatch();
+
+/// @brief Returns current brightness 0..1, or nullopt if not connected.
+std::optional<float> get_brightness();
+
+/// @brief Asks PowerDevil to set the built-in display to level 0..1 without waiting for the result.
+void set_brightness(float level);
 
 }
 

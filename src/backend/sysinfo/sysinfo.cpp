@@ -122,6 +122,10 @@ void process() {
 				if(Notifications::dispatch())
 					changed = changed | Update::Notification;
 				break;
+			case Detail::Tag::ScreenBrightness:
+				if(ScreenBrightness::dispatch())
+					changed = changed | Update::Brightness;
+				break;
 			case Detail::Tag::Logind:
 				if(Backlight::dispatch_bus())
 					changed = changed | Update::Brightness;

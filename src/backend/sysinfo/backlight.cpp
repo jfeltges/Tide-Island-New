@@ -108,6 +108,8 @@ void open_bus() {
 namespace SysInfo::Backlight {
 
 void init() {
+	if(ScreenBrightness::init())
+		return;
 	error_code ec{};
 	Fs::path   best{};
 	int        best_rank{4};
@@ -139,6 +141,7 @@ void init() {
 }
 
 void shutdown() {
+	ScreenBrightness::shutdown();
 	close_bus();
 	if(value_fd != -1) {
 		Detail::unwatch(value_fd);
@@ -156,6 +159,8 @@ bool dispatch() {
 }
 
 optional<float> get_brightness() {
+	if(ScreenBrightness::is_active())
+		return ScreenBrightness::get_brightness();
 	return current;
 }
 
@@ -168,6 +173,10 @@ bool dispatch_bus() {
 }
 
 void set_brightness(float level) {
+	if(ScreenBrightness::is_active()) {
+		ScreenBrightness::set_brightness(level);
+		return;
+	}
 	if(!bus || max_value <= 0)
 		return;
 	// Raw 0 turns some panels off, which a slider drag must not do.

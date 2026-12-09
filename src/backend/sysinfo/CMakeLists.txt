@@ -8,6 +8,7 @@ add_library(tide_sysinfo STATIC
         notifications.cpp
         pipewire.cpp
         power.cpp
+        screen_brightness.cpp
         spectrum.cpp
         sysinfo.cpp
         usage.cpp
