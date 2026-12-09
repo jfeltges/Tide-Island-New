@@ -4,14 +4,16 @@
 #include "scene/context.hpp"
 #include "utils/struct.hpp"
 
-// Collapsed page with CPU, memory and battery readings.
+// Collapsed page with the configured readings: CPU, memory, battery and virtual desktop.
 namespace CustomView {
 
-/// @brief Island width in pixels while this page is shown.
-inline constexpr float k_width{240.f};
+/// @brief Island width in pixels while this page is shown: what the items need, at least 220.
+/// Between stop and the next start it keeps the last measured value.
+[[nodiscard]] float get_width();
 
 /// @brief Builds the page inside `page`, a zero-width group whose x is the page center, and starts sampling.
-void start(Object::Context& ctx, Object::Handle page, FontHandle font);
+/// `on_resize` runs when a later reading changes the width get_width() returns.
+void start(Object::Context& ctx, Object::Handle page, FontHandle font, void (*on_resize)());
 
 /// @brief Stops sampling and destroys the page's nodes.
 void stop();
