@@ -257,6 +257,8 @@ void on_slider(const Object::Event& e) {
 		return;
 	const auto   s{static_cast<Slider>(e.tag_)};
 	SliderNodes& n{slider_nodes(s)};
+	if(e.type_ == Object::EventType::Press)
+		n.last_sent_ = -1;
 	const Frame  track{context->get_absolute_frame(n.track_)};
 	if(track.width_ <= 0.f)
 		return;
