@@ -1,11 +1,15 @@
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cerrno>
+#include <charconv>
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <sys/epoll.h>
 #include <systemd/sd-bus.h>
@@ -27,36 +31,89 @@ int                              watched_fd{-1};
 bool                             has_new{};
 deque<SysInfo::Notification>     queue{};
 
+// Appends the UTF-8 encoding of a code point.
+void append_utf8(string& out, uint32_t cp) {
+	if(cp < 0x80) {
+		out += static_cast<char>(cp);
+	} else if(cp < 0x800) {
+		out += static_cast<char>(0xC0 | cp >> 6);
+		out += static_cast<char>(0x80 | (cp & 0x3F));
+	} else if(cp < 0x10000) {
+		out += static_cast<char>(0xE0 | cp >> 12);
+		out += static_cast<char>(0x80 | (cp >> 6 & 0x3F));
+		out += static_cast<char>(0x80 | (cp & 0x3F));
+	} else if(cp <= 0x10FFFF) {
+		out += static_cast<char>(0xF0 | cp >> 18);
+		out += static_cast<char>(0x80 | (cp >> 12 & 0x3F));
+		out += static_cast<char>(0x80 | (cp >> 6 & 0x3F));
+		out += static_cast<char>(0x80 | (cp & 0x3F));
+	}
+}
+
+// Length of the markup tag at the start of `text` (b, i, u, a, img, br, with closers), or 0 when it is just a "<".
+size_t tag_length(string_view text) {
+	constexpr array<string_view, 6> k_tags{"b", "i", "u", "a", "img", "br"};
+	size_t                          i{1};
+	if(i < text.size() && text[i] == '/')
+		++i;
+	const size_t name_start{i};
+	while(i < text.size() && isalpha(static_cast<unsigned char>(text[i])))
+		++i;
+	string name{text.substr(name_start, i - name_start)};
+	ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
+	if(ranges::find(k_tags, name) == k_tags.end() || i >= text.size() || (text[i] != '>' && text[i] != '/' && !isspace(static_cast<unsigned char>(text[i]))))
+		return 0;
+	const size_t close{text.find('>', i)};
+	return close == string_view::npos ? 0 : close + 1;
+}
+
+// Length of the entity at the start of `text` and its decoded form, or 0 when it is just a "&".
+size_t decode_entity(string_view text, string& out) {
+	constexpr array<pair<string_view, string_view>, 6> k_named{{
+		{"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&nbsp;", " "}}};
+	for(const auto& [entity, plain] : k_named) {
+		if(text.starts_with(entity)) {
+			out += plain;
+			return entity.size();
+		}
+	}
+	if(text.size() < 4 || text[1] != '#')
+		return 0;
+	const bool   is_hex{text[2] == 'x' || text[2] == 'X'};
+	const size_t end{text.find(';')};
+	if(end == string_view::npos || end - (is_hex ? 3 : 2) == 0 || end > 10)
+		return 0;
+	uint32_t cp{};
+	const auto [ptr, ec]{from_chars(text.data() + (is_hex ? 3 : 2), text.data() + end, cp, is_hex ? 16 : 10)};
+	if(ec != errc{} || ptr != text.data() + end)
+		return 0;
+	append_utf8(out, cp);
+	return end + 1;
+}
+
 // Notification text is a small HTML subset; the island shows it as plain text on one line.
+// Only the tags the spec lists are dropped, so "I <3 this" keeps its "<".
 string plain(string_view text) {
 	string out{};
 	out.reserve(text.size());
-	bool is_in_tag{};
-	for(size_t i{}; i < text.size(); ++i) {
+	for(size_t i{}; i < text.size();) {
 		const char c{text[i]};
-		if(is_in_tag) {
-			is_in_tag = c != '>';
-		} else if(c == '<') {
-			is_in_tag = true;
-		} else if(c == '&') {
-			constexpr string_view k_entities[][2]{{"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&#39;", "'"}};
-			const auto            it{ranges::find_if(k_entities, [&](const auto& e) { return text.substr(i).starts_with(e[0]); })};
-			if(it == end(k_entities)) {
-				out += c;
-			} else {
-				out += (*it)[1];
-				i += (*it)[0].size() - 1;
-			}
-		} else if(c == '\n' || c == '\r' || c == '\t') {
-			out += ' ';
-		} else {
-			out += c;
+		size_t     used{};
+		if(c == '<')
+			used = tag_length(text.substr(i));
+		else if(c == '&')
+			used = decode_entity(text.substr(i), out);
+		if(used != 0) {
+			i += used;
+			continue;
 		}
+		out += (c == '\n' || c == '\r' || c == '\t') ? ' ' : c;
+		++i;
 	}
 	return out;
 }
 
-// Reads the "urgency" hint out of an a{sv}; the array is already open.
+// Reads the "urgency" hint out of an a{sv}; the array is already open. Clients send it as y, u or i.
 int read_urgency(sd_bus_message* m, uint8_t& urgency) {
 	int r{};
 	while((r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv")) > 0) {
@@ -64,10 +121,20 @@ int read_urgency(sd_bus_message* m, uint8_t& urgency) {
 		r = sd_bus_message_read(m, "s", &key);
 		if(r < 0)
 			return r;
-		if(string_view{key} == "urgency")
-			r = sd_bus_message_read(m, "v", "y", &urgency);
-		else
+		const char* type{};
+		r = sd_bus_message_peek_type(m, nullptr, &type);
+		if(r < 0)
+			return r;
+		const string_view kind{type};
+		if(string_view{key} != "urgency" || (kind != "y" && kind != "u" && kind != "i")) {
 			r = sd_bus_message_skip(m, "v");
+		} else if(kind == "y") {
+			r = sd_bus_message_read(m, "v", "y", &urgency);
+		} else {
+			uint32_t value{};
+			r = sd_bus_message_read(m, "v", kind == "u" ? "u" : "i", &value);
+			urgency = static_cast<uint8_t>(kind == "u" ? min<uint32_t>(value, 2) : clamp<int32_t>(static_cast<int32_t>(value), 0, 2));
+		}
 		if(r < 0)
 			return r;
 		r = sd_bus_message_exit_container(m);
