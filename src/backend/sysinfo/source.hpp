@@ -16,6 +16,7 @@ enum class Tag : uint8_t {
 	Power,
 	PowerPoll,
 	Usage,
+	Kwin,
 };
 
 /// @brief Registers fd with the epoll instance for events; returns true on success.
@@ -107,3 +108,25 @@ std::optional<Power> get_power();
 
 }
 #endif
+
+namespace SysInfo::Kwin {
+
+/// @brief Connects to KWin on the session bus; returns false if it is unavailable.
+bool init();
+
+/// @brief Drops the KWin connection.
+void shutdown();
+
+/// @brief Processes pending KWin signals; returns the sources that changed, or both if the connection was lost.
+Update dispatch();
+
+/// @brief Returns the current virtual desktop, or nullopt if not connected.
+std::optional<Desktop> get_desktop();
+
+/// @brief Returns Night Light state, or nullopt if not connected.
+std::optional<NightLight> get_night_light();
+
+/// @brief Suspends Night Light (inhibit, cookie kept) or resumes it (uninhibit that cookie).
+void set_night_light(bool is_on);
+
+}

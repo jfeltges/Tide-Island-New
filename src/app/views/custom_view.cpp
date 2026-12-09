@@ -25,6 +25,8 @@ constexpr float k_icon{22.f};
 constexpr float k_icon_gap{5.f};
 constexpr float k_item_gap{14.f};
 
+constexpr float k_desktop_name_w{96.f};
+
 constexpr uint8_t k_busy_warning{80};
 constexpr uint8_t k_busy_error{95};
 constexpr uint8_t k_battery_warning{20};
@@ -45,7 +47,7 @@ struct Item {
 Object::Context* context{};
 FontHandle       font{};
 Handle           row{};
-Item             cpu{}, memory{}, battery{};
+Item             cpu{}, memory{}, battery{}, desktop{};
 
 Color color_of(Level l) {
 	switch(l) {
@@ -147,6 +149,13 @@ void refresh_battery() {
 	show(battery, format("{}%", *p->battery_), battery_level(static_cast<uint8_t>(*p->battery_), p->is_plugged_));
 }
 
+void refresh_desktop() {
+	if(!desktop.group_)
+		return;
+	const auto d{SysInfo::get_desktop()};
+	show(desktop, d ? Widgets::elide(d->name_, font, k_desktop_name_w) : string{}, Level::Normal);
+}
+
 }
 
 namespace CustomView {
@@ -175,11 +184,15 @@ void start(Object::Context& ctx, Handle page, FontHandle arg_font) {
 				if(const auto p{SysInfo::get_power()}; p && p->battery_)
 					battery = make_item("charging-icons/static/battery.png");
 				break;
+			case Settings::CustomItem::Desktop:
+				desktop = make_item("custom-icons/desktop.png");
+				break;
 		}
 	}
 
 	refresh_usage();
 	refresh_battery();
+	refresh_desktop();
 }
 
 void stop() {
@@ -191,6 +204,7 @@ void stop() {
 	cpu     = {};
 	memory  = {};
 	battery = {};
+	desktop = {};
 }
 
 bool is_alive() {
@@ -204,7 +218,9 @@ void on_sysinfo(SysInfo::Update u) {
 		refresh_usage();
 	if(SysInfo::has_flag(u, SysInfo::Update::Power))
 		refresh_battery();
-	if(SysInfo::has_flag(u, SysInfo::Update::Usage | SysInfo::Update::Power))
+	if(SysInfo::has_flag(u, SysInfo::Update::Desktop))
+		refresh_desktop();
+	if(SysInfo::has_flag(u, SysInfo::Update::Usage | SysInfo::Update::Power | SysInfo::Update::Desktop))
 		Island::request_redraw(true);
 }
 

@@ -11,6 +11,7 @@
 #include "app/API.hpp"
 #include "app/island.hpp"
 #include "app/views/custom_view.hpp"
+#include "app/views/widgets.hpp"
 #include "backend/sysinfo/sysinfo.hpp"
 #include "graphics/image.hpp"
 #include "graphics/renderer.hpp"
@@ -24,7 +25,8 @@ namespace {
 enum class Kind : uint8_t {
 	Volume,
 	Brightness,
-	Power
+	Power,
+	Desktop
 };
 
 enum class Level : uint8_t {
@@ -40,6 +42,7 @@ constexpr uint32_t k_icon_w{140}; // icon-only split, as in the QML island
 constexpr float    k_height{38.f};
 constexpr float    k_icon{36.f};
 constexpr float    k_ring{30.f};
+constexpr float    k_desktop_name_w{150.f};
 
 // Where the drawing sits in its 64px cell. `right` includes the +/- sign when there is one.
 struct Art {
@@ -84,7 +87,7 @@ struct Clip {
 // One opening of the OSD; stop() resets it as a whole. Timer callbacks carry no context,
 // so this has to live at file scope.
 struct Osd {
-	Object::Handle     content_{}, value_{}, ring_{};
+	Object::Handle     content_{}, value_{}, ring_{}, index_{};
 	Clip               icon_{},    sign_{};
 	Level              shown_{};
 	bool               is_shown_plugged_{};
@@ -101,6 +104,7 @@ StateType          previous{StateType::Clock};
 optional<SysInfo::Volume> last_volume{};
 optional<float>           last_brightness{};
 optional<SysInfo::Power>  last_power{};
+optional<SysInfo::Desktop> last_desktop{};
 
 Object::Context* context{};
 
@@ -352,6 +356,11 @@ Object::Handle make_icon_box(Object::Handle parent, const Art& art, float shrink
 	return context->create_group(parent, Frame{0.f, 0.f, (art.right_ - art.left_) * k_icon - shrink, k_icon});
 }
 
+void build_desktop(Object::Handle bar_row) {
+	osd.value_ = make_text(bar_row, fonts.value_, Color::k_white);
+	osd.index_ = make_text(bar_row, fonts.value_, Color::k_white);
+}
+
 void build(Object::Handle bg) {
 
 	Object::LayoutData centered{};
@@ -377,6 +386,11 @@ void build(Object::Handle bg) {
 	bar.justify_ = Object::Justify::SpaceBetween;
 	bar.padding_ = {.left_ = 18.f, .top_ = 0.f, .right_ = 16.f, .bottom_ = 0.f};
 	context->set_layout(osd.content_, bar);
+
+	if(kind == Kind::Desktop) {
+		build_desktop(osd.content_);
+		return;
+	}
 
 	const Object::Handle left{context->create_group(osd.content_, Frame{0.f, 0.f, 0.f, 0.f})};
 	context->set_size_mode(left, Object::Axis::Horizontal, Object::SizeMode::Fit);
@@ -423,6 +437,14 @@ void refresh(bool should_animate) {
 		case Kind::Power: {
 			if(!osd.icon_.is_active_)
 				step_icon();
+			return;
+		}
+		case Kind::Desktop: {
+			const auto d{SysInfo::get_desktop()};
+			if(!d)
+				return;
+			context->text(osd.value_).set_text(Widgets::elide(d->name_, fonts.value_, k_desktop_name_w));
+			context->text(osd.index_).set_text(format("{}/{}", d->index_, d->count_));
 			return;
 		}
 	}
@@ -488,6 +510,17 @@ void on_sysinfo(SysInfo::Update u) {
 	// SysInfo has a single listener, so the custom page is fed from here.
 	CustomView::on_sysinfo(u);
 
+	if(SysInfo::has_flag(u, SysInfo::Update::Desktop)) {
+		const auto d{SysInfo::get_desktop()};
+		const auto prev{exchange(last_desktop, d)};
+		if(prev && d && prev->index_ != d->index_)
+			show(Kind::Desktop);
+		else if(is_open() && kind == Kind::Desktop) {
+			refresh(false);
+			Island::request_redraw(true);
+		}
+	}
+
 	// Several sources can change in one wakeup, so each is checked on its own.
 	if(SysInfo::has_flag(u, SysInfo::Update::Power)) {
 		const auto p{SysInfo::get_power()};
@@ -538,6 +571,7 @@ void init(Object::Context& arg_ctx, const Fonts& f, void (*arg_switch_state)(Sta
 	last_volume     = SysInfo::get_volume();
 	last_brightness = SysInfo::get_brightness();
 	last_power      = SysInfo::get_power();
+	last_desktop    = SysInfo::get_desktop();
 	SysInfo::set_listener(on_sysinfo);
 }
 
@@ -554,7 +588,7 @@ void start(Object::Handle arg_bg) {
 
 	if(kind == Kind::Power)
 		osd.is_shown_plugged_ = is_plugged();
-	else
+	else if(kind != Kind::Desktop)
 		osd.shown_ = get_target();
 	refresh(false);
 

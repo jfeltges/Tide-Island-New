@@ -55,10 +55,12 @@ void init() {
 	Pipewire::init();
 	Backlight::init();
 	Supply::init();
+	Kwin::init();
 }
 
 void shutdown() {
 	Usage::stop();
+	Kwin::shutdown();
 	Supply::shutdown();
 	Backlight::shutdown();
 	Pipewire::shutdown();
@@ -99,6 +101,9 @@ void process() {
 				if(Usage::dispatch())
 					changed = changed | Update::Usage;
 				break;
+			case Detail::Tag::Kwin:
+				changed = changed | Kwin::dispatch();
+				break;
 		}
 	}
 	if(changed != Update::None && listener)
@@ -119,6 +124,18 @@ optional<float> get_brightness() {
 
 optional<Power> get_power() {
 	return Supply::get_power();
+}
+
+optional<NightLight> get_night_light() {
+	return Kwin::get_night_light();
+}
+
+optional<Desktop> get_desktop() {
+	return Kwin::get_desktop();
+}
+
+void set_night_light(bool is_on) {
+	Kwin::set_night_light(is_on);
 }
 
 }

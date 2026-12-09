@@ -14,10 +14,11 @@ enum class CustomItem : uint8_t {
 	Cpu,
 	Ram,
 	Battery,
+	Desktop,
 };
 
 /// @brief Number of CustomItem values; anything at or above it is invalid.
-inline constexpr uint8_t k_custom_item_count{3};
+inline constexpr uint8_t k_custom_item_count{4};
 
 /// @brief Configuration persisted as JSON; member names are the serialized keys, initializers the defaults.
 struct TideConfig {
