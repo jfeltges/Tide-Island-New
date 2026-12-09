@@ -58,10 +58,12 @@ void init() {
 	Kwin::init();
 	Network::init();
 	Bluez::init();
+	Notifications::init();
 }
 
 void shutdown() {
 	Usage::stop();
+	Notifications::shutdown();
 	Bluez::shutdown();
 	Network::shutdown();
 	Kwin::shutdown();
@@ -115,6 +117,10 @@ void process() {
 			case Detail::Tag::Bluetooth:
 				if(Bluez::dispatch())
 					changed = changed | Update::Bluetooth;
+				break;
+			case Detail::Tag::Notify:
+				if(Notifications::dispatch())
+					changed = changed | Update::Notification;
 				break;
 			case Detail::Tag::Logind:
 				if(Backlight::dispatch_bus())
@@ -180,6 +186,10 @@ void set_wifi_enabled(bool is_enabled) {
 
 void set_bluetooth_powered(bool is_powered) {
 	Bluez::set_bluetooth_powered(is_powered);
+}
+
+optional<Notification> take_notification() {
+	return Notifications::take();
 }
 
 }

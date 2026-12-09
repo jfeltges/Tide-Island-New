@@ -5,6 +5,7 @@ add_library(tide_sysinfo STATIC
         bluetooth.cpp
         kwin.cpp
         network.cpp
+        notifications.cpp
         pipewire.cpp
         power.cpp
         spectrum.cpp

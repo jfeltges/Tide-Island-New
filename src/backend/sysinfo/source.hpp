@@ -20,6 +20,7 @@ enum class Tag : uint8_t {
 	Network,
 	Bluetooth,
 	Logind,
+	Notify,
 };
 
 /// @brief Registers fd with the epoll instance for events; returns true on success.
@@ -181,5 +182,21 @@ std::optional<Bluetooth> get_bluetooth();
 
 /// @brief Sets Powered on the first adapter without waiting for the result.
 void set_bluetooth_powered(bool is_powered);
+
+}
+
+namespace SysInfo::Notifications {
+
+/// @brief Starts monitoring Notify calls on the session bus; returns false if the bus refuses.
+bool init();
+
+/// @brief Drops the monitor connection and the queue.
+void shutdown();
+
+/// @brief Processes pending bus messages; returns true if a notification was queued.
+bool dispatch();
+
+/// @brief Pops the oldest queued notification.
+std::optional<Notification> take();
 
 }

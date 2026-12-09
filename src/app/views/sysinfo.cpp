@@ -12,6 +12,7 @@
 #include "app/island.hpp"
 #include "app/views/control_center.hpp"
 #include "app/views/custom_view.hpp"
+#include "app/views/notification_view.hpp"
 #include "app/views/widgets.hpp"
 #include "backend/sysinfo/sysinfo.hpp"
 #include "graphics/image.hpp"
@@ -477,9 +478,10 @@ void restart_hide(microseconds after = k_hide_after) {
 // Opens the OSD for `k`, or refreshes it if already showing. switch_state is synchronous,
 // so on true the nodes exist and the caller can start extra animations right away.
 bool show(Kind k) {
-	if(Island::get_island().current_priority_ > Island::k_priority_sys_info)
-		return false;
 	const StateType s{Island::get_state()};
+	// A notification outranks the OSD; the change is still visible in the control center and on the custom page.
+	if(Island::get_island().current_priority_ > Island::k_priority_sys_info || s == StateType::Notification)
+		return false;
 	if(is_open() && kind == k) {
 		refresh(true);
 		restart_hide();
@@ -511,6 +513,7 @@ void on_sysinfo(SysInfo::Update u) {
 	// SysInfo has a single listener, so the custom page is fed from here.
 	CustomView::on_sysinfo(u);
 	ControlCenterView::on_sysinfo(u);
+	NotificationView::on_sysinfo(u);
 
 	if(SysInfo::has_flag(u, SysInfo::Update::Desktop)) {
 		const auto d{SysInfo::get_desktop()};
