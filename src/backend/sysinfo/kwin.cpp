@@ -292,6 +292,7 @@ optional<Desktop> get_desktop() {
 	if(it == desktops.end())
 		return nullopt;
 	return Desktop{
+		.id_    = it->id_,
 		.index_ = static_cast<uint32_t>(it - desktops.begin()) + 1,
 		.count_ = static_cast<uint32_t>(desktops.size()),
 		.name_  = it->name_,

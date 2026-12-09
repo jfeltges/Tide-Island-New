@@ -518,7 +518,7 @@ void on_sysinfo(SysInfo::Update u) {
 	if(SysInfo::has_flag(u, SysInfo::Update::Desktop)) {
 		const auto d{SysInfo::get_desktop()};
 		const auto prev{exchange(last_desktop, d)};
-		if(prev && d && prev->index_ != d->index_)
+		if(prev && d && prev->id_ != d->id_)
 			show(Kind::Desktop);
 		else if(is_open() && kind == Kind::Desktop) {
 			refresh(false);

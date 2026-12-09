@@ -83,6 +83,7 @@ struct NightLight {
 
 /// @brief Current KWin virtual desktop.
 struct Desktop {
+	std::string id_{}; // KWin's stable id; the index shifts when a desktop is added or removed before this one
 	uint32_t    index_{}; // 1-based position of the current desktop
 	uint32_t    count_{};
 	std::string name_{};
