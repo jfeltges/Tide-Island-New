@@ -196,6 +196,10 @@ optional<Notification> take_notification() {
 	return Notifications::take();
 }
 
+void requeue_notification(const Notification& n) {
+	Notifications::requeue(n);
+}
+
 optional<Notification> take_replacement(uint64_t ticket) {
 	return Notifications::take_replacement(ticket);
 }

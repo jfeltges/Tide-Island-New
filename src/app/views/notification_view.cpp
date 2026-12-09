@@ -31,6 +31,7 @@ Object::Context*        context{};
 Object::Handle          content{};
 Timer::EventHandle      hide_timer{};
 SysInfo::Notification   current{};
+bool                    is_released{}; // the card was dismissed or replaced, not taken over by another state
 
 void (*switch_state)(StateType){};
 void (*leave)(){};
@@ -89,7 +90,8 @@ void replace_current() {
 		NotificationView::dismiss();
 		return;
 	}
-	current = *n;
+	is_released = true;
+	current     = *n;
 	switch_state(StateType::Notification);
 }
 
@@ -129,6 +131,7 @@ void start(Object::Handle bg) {
 	stop();
 	if(!bg)
 		return;
+	is_released = false;
 
 	Object::LayoutData centered{};
 	centered.dir_     = Object::Direction::Column;
@@ -160,6 +163,8 @@ void stop() {
 	hide_timer = {};
 	if(!content)
 		return;
+	if(!is_released)
+		SysInfo::requeue_notification(current);
 	context->clear_layout(context->parent(content));
 	context->set_clip(context->parent(content), false);
 	context->destroy(content);
@@ -169,6 +174,7 @@ void stop() {
 void dismiss() {
 	if(Island::get_state() != StateType::Notification)
 		return;
+	is_released = true;
 	if(const auto n{take_next()}) {
 		current = *n;
 		switch_state(StateType::Notification);

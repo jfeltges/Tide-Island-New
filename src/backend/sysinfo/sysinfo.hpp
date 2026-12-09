@@ -143,6 +143,9 @@ void set_listener(void (*listener)(Update));
 /// A notification that replaces a queued one takes its place in the queue.
 [[nodiscard]] std::optional<Notification> take_notification();
 
+/// @brief Puts a taken notification back at the front of the queue, e.g. when it was cut short.
+void requeue_notification(const Notification& n);
+
 /// @brief Pops the queued notification that replaces the taken one with this ticket.
 /// Works when the server's reply was seen, which is almost always before the notification is taken.
 [[nodiscard]] std::optional<Notification> take_replacement(uint64_t ticket);

@@ -334,6 +334,15 @@ optional<Notification> take() {
 	return n;
 }
 
+void requeue(const Notification& n) {
+	if(!bus)
+		return;
+	const auto id{ranges::find(known, n.ticket_, &Known::ticket_)};
+	if(queue.size() == k_queue_cap)
+		queue.pop_back();
+	queue.push_front(Queued{n, n.ticket_, id == known.end() ? 0u : id->id_, 0});
+}
+
 optional<Notification> take_replacement(uint64_t ticket) {
 	const auto id{ranges::find(known, ticket, &Known::ticket_)};
 	if(id == known.end())

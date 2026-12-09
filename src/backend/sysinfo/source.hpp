@@ -222,6 +222,9 @@ bool dispatch();
 /// @brief Pops the oldest queued notification.
 std::optional<Notification> take();
 
+/// @brief Puts a taken notification back at the front of the queue.
+void requeue(const Notification& n);
+
 /// @brief Pops the queued notification that replaces the taken one with this ticket.
 std::optional<Notification> take_replacement(uint64_t ticket);
 
